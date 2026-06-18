@@ -14,11 +14,11 @@ urlpatterns = [
     path('', views.home, name='home'),
     path('contact/', views.contact, name='contact'),
     path('about/', views.about, name='about'),
-    path('report_crime', views.report_crime, name='report_crime'),
     path('login/', CustomLoginView.as_view(), name='login'),
     path('logout/', LogoutView.as_view(next_page='/'), name='logout'),
     path('admin/', admin.site.urls),
 
+    path('report_crime', views.report_crime, name='report_crime'),
     path('admin_reports/', views.admin_reports, name='admin_reports'),
     path("admin_users/", views.admin_users, name="admin_users"),
     path("edit_user/", views.edit_user, name="edit_user"),

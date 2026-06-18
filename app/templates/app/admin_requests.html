@@ -23,13 +23,13 @@
         <tbody>
             {% for request in rank_requests %}
             <tr>
-                <td>{{ request.name }}</td>
-                <td>{{ request.policeid }}</td>
-                <td>{{ request.currentrank }}</td>
-                <td>{{ request.updaterank }}</td>
-                <td>{{ request.state }}</td>
-                <td>{{ request.city }}</td>
-                <td>{{ request.station }}</td>
+                <td>{{ request.user.username }}</td>
+                <td>{{ request.user.policeid }}</td>
+                <td>{{ request.current_rank }}</td>
+                <td>{{ request.requested_rank }}</td>
+                <td>{{ request.user.state }}</td>
+                <td>{{ request.user.city }}</td>
+                <td>{{ request.user.station }}</td>
                 <td>
                     <form method="post" style="display:inline;">
                         {% csrf_token %}
@@ -74,8 +74,8 @@
             <tr>
                 <td>{{ request.name }}</td>
                 <td>{{ request.policeid }}</td>
-                <td>{{ request.currentlocation }}</td>
-                <td>{{ request.updatelocation }}</td>
+                <td>{{ req.current_state }}, {{ req.current_city }}, {{ req.current_station }}</td>
+                <td>{{ req.new_state }}, {{ req.new_city }}, {{ req.new_station }}</td>
                 <td>
                     <form method="post" style="display:inline;">
                         {% csrf_token %}
