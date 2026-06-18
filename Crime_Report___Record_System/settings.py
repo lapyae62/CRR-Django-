@@ -79,7 +79,7 @@ WSGI_APPLICATION = 'Crime_Report___Record_System.wsgi.application'
 # https://docs.djangoproject.com/en/2.1/ref/settings/#databases
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.oracle',
+        'ENGINE': 'django.db.backends.postgresql',
         'NAME': os.getenv('DB_NAME'),
         'USER': os.getenv('DB_USER'),
         'PASSWORD': os.getenv('DB_PASSWORD'),
@@ -120,5 +120,8 @@ STATIC_URL = '/static/'
 STATIC_ROOT = posixpath.join(*(BASE_DIR.split(os.path.sep) + ['static']))
 
 # Custom Backend for authentication
-AUTHENTICATION_BACKENDS = ['app.backends.CustomAuthBackend']
+AUTHENTICATION_BACKENDS = [
+    'app.backends.CustomAuthBackend',
+]
 LOGIN_URL = 'login/'
+AUTH_USER_MODEL = 'app.Users'

@@ -3,192 +3,224 @@ Definition of views.
 """
 
 from datetime import datetime
-from django.shortcuts import render
-from django.http import HttpRequest
-from django.shortcuts import render, redirect
-from django.utils.timezone import now
-from .models import Reports, EvidentImages, EvidentVideos
-from django.contrib.auth.views import LoginView
-from django.shortcuts import redirect
-from django.contrib.auth import authenticate, login
-from django.contrib import messages
+
 from django import forms
-from .models import Users
-from django.db import IntegrityError
-from django.views.decorators.http import require_http_methods
-from django.shortcuts import get_object_or_404
-from app.models import RankChangeRequests, RegionChangeRequests
-from .models import CaseReports
+from django.contrib import messages
+from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
-from django.views.decorators.http import require_POST
-from django.views.decorators.csrf import csrf_exempt
-from django.contrib.auth.hashers import check_password
-from django.db import transaction
-from app.decorators import session_login_required, session_role_required
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.http import HttpRequest
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.timezone import now
+from django.views.decorators.http import require_POST, require_http_methods
+from django.core.files.storage import default_storage
+
+from app.decorators import session_role_required
+from app.models import (
+    CaseReports,
+    EvidentImages,
+    EvidentVideos,
+    RankChangeRequests,
+    RegionChangeRequests,
+    Reports,
+    Users,
+)
 from app.utils.upload_validators import (
-    validate_total_size,
     validate_file,
+    validate_total_size,
 )
 from django.core.exceptions import ValidationError
 
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def review_rank_changes_admin(request):
-    requests = RankChangeRequests.objects.filter(confirmation='accepted', managed=False)
+    requests = RankChangeRequests.objects.filter(confirmation='accepted')
 
     if request.method == 'POST':
         request_id = request.POST.get('request_id')
-        action = request.POST.get('action')  # 'apply' or 'reject'
+        action = request.POST.get('action')
 
         req = get_object_or_404(RankChangeRequests, id=request_id)
 
         if action == 'apply':
-            user = req.name
+            user = Users.objects.get(id=req.userid)
             user.rank = req.updaterank
             user.save()
-            req.managed = True
-            req.save()
-            messages.success(request, f"Rank updated for user {user.username}.")
+
+            req.delete()
+
+            messages.success(request, f'Rank updated for {user.username}.')
+
         elif action == 'reject':
             req.delete()
-            messages.warning(request, "Rank change request rejected and deleted.")
+            messages.warning(request, 'Request rejected.')
 
         return redirect('admin_requests')
 
-    return render(request, 'app/admin_requests.html', {'requests': requests})
+    return render(request, 'app/admin_requests.html', {
+        'requests': requests
+    })
 
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def review_region_changes_admin(request):
     if request.method == 'POST':
         request_id = request.POST.get('request_id')
         action = request.POST.get('action')
+
         req = get_object_or_404(RegionChangeRequests, id=request_id)
 
         if action == 'apply':
-            # Parse update_location into state, city, station
             try:
-                state, city, station = [x.strip() for x in req.update_location.split(',')]
-                user = req.name
+                state, city, station = [
+                    x.strip() for x in req.updatelocation.split(',')
+                ]
+
+                user = Users.objects.get(id=req.userid)
+
                 user.state = state
                 user.city = city
                 user.station = station
                 user.save()
+
                 req.delete()
-                messages.success(request, 'Region change applied successfully.')
+
+                messages.success(request, 'Region updated successfully.')
+
             except Exception as e:
-                messages.error(request, f'Error: {e}')
+                messages.error(request, str(e))
+
         elif action == 'reject':
             req.delete()
-            messages.info(request, 'Region change request rejected.')
+            messages.info(request, 'Request rejected.')
 
         return redirect('admin_requests')
 
-    # GET: show pending accepted requests (approved by higher ranks)
-    region_requests = RegionChangeRequests.objects.filter(confirmation='accepted')
-    context = {
-        'region_requests': region_requests,
-    }
-    return render(request, 'app/admin_requests.html', context)
+    region_requests = RegionChangeRequests.objects.filter(
+        confirmation='accepted'
+    )
 
-@session_login_required
+    return render(request, 'app/admin_requests.html', {
+        'region_requests': region_requests
+    })
+
+@login_required
 def request_region_change(request):
-    if request.method == 'POST' and request.session.get('user_id'):
-        user_id = request.session['user_id']
-        user = Users.objects.get(id=user_id)
+    if request.method == 'POST':
+        user = request.user
 
         state = request.POST.get('state')
         city = request.POST.get('city')
         station = request.POST.get('station')
 
-        current_location = f"{user.state},{user.city},{user.station}"
-        update_location = f"{state},{city},{station}"
-
         RegionChangeRequests.objects.create(
-            userid=user_id,
-            name=user.username,
-            policeid=user.policeid,
-            rank=user.rank,
-            currentlocation=current_location,
-            updatelocation=update_location,
-            confirmation='Pending'
+            user=user,
+            current_state=user.state,
+            current_city=user.city,
+            current_station=user.station,
+            new_state=state,
+            new_city=city,
+            new_station=station,
+            status='Pending'
         )
+
         messages.success(request, 'Region change request submitted.')
+
     return redirect('user_profile1')
 
-@session_login_required
+@login_required
 def request_rank_change(request):
-    if request.method == 'POST' and request.session.get('user_id'):
-        user_id = request.session['user_id']
+    if request.method == 'POST':
+        user = request.user
         new_rank = request.POST.get('new_rank')
-        user = Users.objects.get(id=user_id)
 
         RankChangeRequests.objects.create(
-            userid=user_id,
-            name=user.username,
-            policeid=user_id,
-            state=user.state,
-            city=user.city,
-            station=user.station,
-            currentrank=user.rank,
-            updaterank=new_rank,
-            confirmation='Pending'
+            user=user,
+            current_rank=user.rank,
+            requested_rank=new_rank,
+            status='Pending'
         )
+
         messages.success(request, 'Rank change request submitted.')
+
     return redirect('user_profile1')
 
+@login_required
 def user_profile1(request):
-    username = request.session.get('username')
-    try:
-        user = Users.objects.get(username=username)
-    except Users.DoesNotExist:
-        user = None
+    return render(request, 'app/user_profile1.html', {
+        'user': request.user
+    })
 
-    return render(request, 'app/user_profile1.html', {'user': user})
+@login_required
+def user_profile(request):
+    return render(request, 'app/user_profile.html', {
+        'user': request.user
+    })
 
-@session_login_required
+@login_required
 def update_case(request, case_id):
-    username = request.session.get('username')
-    case = get_object_or_404(CaseReports, id=case_id, officer=username)
+    case = get_object_or_404(
+        CaseReports,
+        id=case_id,
+        officer=request.user
+    )
 
     if request.method == 'POST':
         files = request.FILES.getlist('evidence_files')
 
-        try:
-            validate_total_size(files, max_mb=50)
-        except ValidationError as e:
-            messages.error(request, str(e))
-            return redirect(request.path)
-
         accepted = []
         rejected = []
 
-        for f in files:
+        if files:
             try:
-                mime = validate_file(f)
-                accepted.append((f, mime))
+                validate_total_size(files, max_mb=50)
             except ValidationError as e:
-                rejected.append(str(e))
+                messages.error(request, str(e))
+                return redirect('manage_cases')
 
-        if not accepted:
-            messages.error(request, "All uploaded files were invalid.")
-            return redirect(request.path)
+            for f in files:
+                try:
+                    mime = validate_file(f)
+                    accepted.append((f, mime))
+                except ValidationError as e:
+                    rejected.append(str(e))
 
-        with transaction.atomic():
-            case.suspects = request.POST.get('suspects')
-            case.culprit = request.POST.get('culprit')
-            case.casedescription = request.POST.get('casedescription')
-            case.confirm = request.POST.get('confirm')
-            case.save()
+        saved_file_paths = []  # track storage paths to clean up on rollback
 
-            report = Reports.objects.get(id=case.reportid)
+        try:
+            with transaction.atomic():
+                case.suspects = request.POST.get('suspects')
+                case.culprit = request.POST.get('culprit')
+                case.casedescription = request.POST.get('casedescription')
+                case.confirmed = request.POST.get('confirm')
+                case.save()
 
-            for f, mime in accepted:
-                if mime.startswith('image/'):
-                    EvidentImages.objects.create(image=f, cid=report)
-                elif mime.startswith('video/'):
-                    EvidentVideos.objects.create(video=f, cid=report)
+                report = case.report
 
+                for f, mime in accepted:
+                    if mime.startswith('image/'):
+                        inst = EvidentImages(image=f, report=report)
+                        inst.save()
+                        # the FileField saved the file; record its storage path
+                        if inst.image and inst.image.name:
+                            saved_file_paths.append(inst.image.name)
+                    elif mime.startswith('video/'):
+                        inst = EvidentVideos(video=f, report=report)
+                        inst.save()
+                        if inst.video and inst.video.name:
+                            saved_file_paths.append(inst.video.name)
+        except Exception as exc:
+            # transaction was rolled back; delete any files that were uploaded to storage
+            for path in saved_file_paths:
+                try:
+                    default_storage.delete(path)
+                except Exception:
+                    pass
+            messages.error(request, "Update failed; changes were rolled back.")
+            return redirect('manage_cases')
         for msg in rejected:
             messages.warning(request, msg)
 
@@ -202,302 +234,288 @@ def update_case(request, case_id):
     return render(request, 'app/update_case.html', {'case': case})
 
 
-@session_login_required
+@login_required
 @require_POST
 def take_case(request):
-    username = request.session.get('username')
-    report_id=request.POST.get('report_id')
-    if not username:
-        return redirect('login')
+    user = request.user
+    report_id = request.POST.get('report_id')
 
     try:
-        user = Users.objects.get(username=username)
         report = Reports.objects.get(id=report_id)
 
-        # Create a new CaseReport for the taken case
         CaseReports.objects.create(
-            reportid=report.id,
+            report=report,
             state=user.state,
             city=user.city,
             station=user.station,
-            officer=username,
-            confirm='In Progress'
+            officer=user,
+            casedescription=report.description,
+            confirmed=False
         )
 
-        # Update the status in Reports table
         report.status = 'Taken'
         report.save()
 
-    except (Users.DoesNotExist, Reports.DoesNotExist):
-        messages.error(request, "Unable to take the case. User or Report not found.")
+    except Reports.DoesNotExist:
+        messages.error(request, 'Unable to take case.')
 
     return redirect('assigned_cases')
 
+@login_required
 def manage_cases(request):
-    username = request.session.get('username')
+    cases = CaseReports.objects.filter(officer=request.user,confirmed=False)
 
-    if not username:
-        return redirect('login')
-
-    # Filter CaseReports where the logged-in user is the officer
-    cases = CaseReports.objects.filter(officer=username)
-
-    context = {
+    return render(request, 'app/manage_cases.html', {
         'cases': cases
-    }
-    return render(request, 'app/manage_cases.html', context)
+    })
 
+@login_required
 def assigned_cases(request):
-    user_id = request.session.get('user_id')
+    user = request.user
 
-    if not user_id:
-        return redirect('login')
+    assigned = Reports.objects.filter(assignedpolice=user.policeid)
 
-    try:
-        user = Users.objects.get(id=user_id)
-    except Users.DoesNotExist:
-        return redirect('login')
+    taken = Reports.objects.filter(
+        assignedpolice=user.policeid,
+        status='Taken'
+    )
 
-    # Reports assigned to this user
-    assigned = Reports.objects.filter(assignedpoliceid=user.id)
-
-    # Taken cases already handled by this user (status = 'Taken')
-    taken = Reports.objects.filter(assignedpoliceid=user.id, status='Taken')
-
-    context = {
+    return render(request, 'app/assigned_cases.html', {
         'assigned_cases': assigned.exclude(status='Taken'),
         'taken_cases': taken
-    }
+    })
 
-    return render(request, 'app/assigned_cases.html', context)
-
+@login_required
 def regional_reports(request):
-    # Get current user info
-    state = request.session.get('state')
-    city = request.session.get('city')
-    station = request.session.get('station')
+    user = request.user
 
-    # Fetch all reports from the same state
-    reports = Reports.objects.filter(regionname=state, assignedpoliceid=None)
+    reports = Reports.objects.filter(
+        regionname=user.state,
+        assignedpolice=None
+    )
 
-    # Fetch eligible lower-rank officers in same location
     eligible_officers = Users.objects.filter(
-        state=state,
-        city=city,
-        station=station,
+        state=user.state,
+        city=user.city,
+        station=user.station,
         rank__in=['Constable', 'Sub-Inspector', 'Inspector']
     )
 
-    context = {
+    return render(request, 'app/regional_reports.html', {
         'reports': reports,
         'officers': eligible_officers
-    }
-    return render(request, 'app/regional_reports.html', context)
+    })
 
-@session_login_required
+@login_required
 @require_POST
 def assign_case(request):
     report_id = request.POST.get('report_id')
     officer_username = request.POST.get('officer')
 
-    if report_id and officer_username:
-        try:
-            report = Reports.objects.get(id=report_id)
-            report.assignedpoliceid = officer_username
-            report.save()
-            messages.success(request, "Case successfully assigned.")
-        except Reports.DoesNotExist:
-            messages.error(request, "Report not found.")
-    else:
-        messages.error(request, "Invalid data submitted.")
+    try:
+        report = Reports.objects.get(id=report_id)
+        officer = Users.objects.get(username=officer_username)
+
+        report.assignedpolice = officer.id
+        report.save()
+
+        messages.success(request, 'Case successfully assigned.')
+
+    except Reports.DoesNotExist:
+        messages.error(request, 'Report not found.')
+
+    except Users.DoesNotExist:
+        messages.error(request, 'Officer not found.')
 
     return redirect('regional_reports')
 
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def status_change_requests(request):
-    if 'user_id' not in request.session:
-        return redirect('login')
 
-    user_state = request.session.get('state')
-    user_city = request.session.get('city')
-    user_station = request.session.get('station')
+    user = request.user
 
-    region_requests = []
-    all_region_requests = RegionChangeRequests.objects.filter(confirmation='Pending')
-    for req in all_region_requests:
-        if req.updatelocation:
-            try:
-                u_state, u_city, u_station = [x.strip() for x in req.updatelocation.split(',')]
-                if u_state == user_state and u_city == user_city and u_station == user_station:
-                    region_requests.append(req)
-            except ValueError:
-                continue
-
-    rank_requests = RankChangeRequests.objects.filter(
-        confirmation='Pending',
-        state=user_state,
-        city=user_city,
-        station=user_station
+    region_requests = RegionChangeRequests.objects.filter(
+        status='Pending'
     )
 
+    rank_requests = RankChangeRequests.objects.filter(
+        status='Pending'
+    )
+
+    Region_requests = []
+    Rank_requests = []
+
+    for req in region_requests:
+        if req.user.state == user.state and req.user.city ==user.city and req.user.station == user.station:
+            Region_requests.append(req)
+
+    for req in rank_requests:
+        if req.user.state == user.state and req.user.city == user.city and req.user.station == user.station:
+            Rank_requests.append(req)
+    
     context = {
-        'region_requests': region_requests,
-        'rank_requests': rank_requests,
+        'region_requests': Region_requests,
+        'rank_requests': Rank_requests,
     }
+
     return render(request, 'app/status_change_requests.html', context)
 
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def process_change_request(request, request_type, request_id, action):
+
     if request.method == 'POST':
+
         if request_type == 'region':
-            req = get_object_or_404(RegionChangeRequests, id=request_id)
+
+            req = get_object_or_404(
+                RegionChangeRequests,
+                id=request_id
+            )
+
             if action == 'accept':
-                req.confirmation = 'accepted'
+                req.status = 'accepted'
                 req.save()
+
             elif action == 'reject':
                 req.delete()
+
         elif request_type == 'rank':
-            req = get_object_or_404(RankChangeRequests, id=request_id)
+
+            req = get_object_or_404(
+                RankChangeRequests,
+                id=request_id
+            )
+
             if action == 'accept':
-                req.confirmation = 'accepted'
+                req.status = 'accepted'
                 req.save()
+
             elif action == 'reject':
                 req.delete()
-        return redirect('status_change_requests')
-    else:
-        return redirect('status_change_requests')
 
-def user_profile(request):
-    username = request.session.get('username')
-    try:
-        user = Users.objects.get(username=username)
-    except Users.DoesNotExist:
-        return redirect('login')  # fallback if something goes wrong
+    return redirect('status_change_requests')
 
-    return render(request, 'app/user_profile.html', {'user': user})
 
+@login_required
 def regional_reports1(request):
-    # Get the logged-in user's username from the session
-    username = request.session.get('username')
+    reports = Reports.objects.filter(
+        regionname=request.user.state
+    )
 
-    if not username:
-        return redirect('login')  # If not logged in, redirect to login page
-
-    # Fetch the user's region (state)
-    try:
-        user = Users.objects.get(username=username)
-        user_state = user.state
-    except Users.DoesNotExist:
-        user_state = None
-
-    # Fetch all reports that match the user's state
-    reports = Reports.objects.filter(regionname=user_state) if user_state else []
-
-    context = {
+    return render(request, 'app/regional_reports1.html', {
         'reports': reports
-    }
-    return render(request, 'app/regional_reports1.html', context)
+    })
 
+@login_required
 def user_dashboard(request):
-    if 'user_id' not in request.session:
-        return redirect('login')
+    return render(request, 'app/user_dashboard.html', {
+        'username': request.user.username,
+        'rank': request.user.rank,
+    })
 
-    username = request.session.get('username')
-    rank = request.session.get('rank')
-
-    context = {
-        'username': username,
-        'rank': rank
-    }
-
-    return render(request, 'app/user_dashboard.html', context)
-
+@login_required
 def user_dashboard1(request):
-    # Check if the user is logged in (session exists)
-    if 'user_id' not in request.session:
-        return redirect('login')  # Redirect to login if not logged in
+    return render(request, 'app/user_dashboard1.html', {
+        'username': request.user.username,
+        'rank': request.user.rank,
+    })
 
-    # Optional: you can get more session info if you want
-    username = request.session.get('username')
-    rank = request.session.get('rank')
-
-    context = {
-        'username': username,
-        'rank': rank,
-    }
-
-    return render(request, 'app/user_dashboard1.html', context)
-
-def regional_reports1(request):
-    username = request.session.get('username')
-    if username:
-        try:
-            user = Users.objects.get(username=username)
-            user_state = user.state
-            reports = Reports.objects.filter(regionname=user_state)
-            return render(request, 'app/regional_reports1.html', {'reports': reports})
-        except Users.DoesNotExist:
-            return redirect('login')
-    else:
-        return redirect('login')
-
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def admin_requests(request):
+
     if request.method == 'POST':
+
         request_type = request.POST.get('request_type')
         request_id = request.POST.get('request_id')
         action = request.POST.get('action')
 
         if request_type == 'rank':
-            req = get_object_or_404(RankChangeRequests, id=request_id)
+
+            req = get_object_or_404(
+                RankChangeRequests,
+                id=request_id
+            )
+
             if action == 'apply':
-                user = Users.objects.get(id=req.userid)
-                user.rank = req.updaterank
+                user = req.user
+                user.rank = req.requested_rank
                 user.save()
                 req.delete()
+
             elif action == 'reject':
                 req.delete()
 
         elif request_type == 'region':
-            req = get_object_or_404(RegionChangeRequests, id=request_id)
+
+            req = get_object_or_404(
+                RegionChangeRequests,
+                id=request_id
+            )
+
             if action == 'apply':
-                user = Users.objects.get(id=req.userid)
-                state, city, station = req.updatelocation.split(',')
-                user.state, user.city, user.station = state.strip(), city.strip(), station.strip()
+
+                user = req.user
+                user.state = req.new_state
+                user.city = req.new_city
+                user.station = req.new_station
                 user.save()
+
                 req.delete()
+
             elif action == 'reject':
                 req.delete()
 
         return redirect('admin_requests')
 
-    # GET: Show accepted requests only
-    rank_requests = RankChangeRequests.objects.filter(confirmation='accepted')
-    region_requests = RegionChangeRequests.objects.filter(confirmation='accepted')
+    rank_requests = RankChangeRequests.objects.filter(
+        status='accepted'
+    )
 
-    return render(request, 'app/admin_requests.html', {
-        'rank_requests': rank_requests,
-        'region_requests': region_requests
-    })
+    region_requests = RegionChangeRequests.objects.filter(
+        status='accepted'
+    )
 
-@session_login_required
+    return render(
+        request,
+        'app/admin_requests.html',
+        {
+            'rank_requests': rank_requests,
+            'region_requests': region_requests
+        }
+    )
+
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def delete_user(request):
+
     if request.method == 'POST':
+
         user_id = request.POST.get('user_id')
-        user = get_object_or_404(Users, id=int(user_id))
+
+        user = get_object_or_404(
+            Users,
+            id=user_id
+        )
+
         user.delete()
+
     return redirect('admin_users')
 
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def edit_user(request):
+
     if request.method == 'POST':
+
         user_id = request.POST.get('user_id')
-        user = get_object_or_404(Users, id=user_id)
+
+        user = get_object_or_404(
+            Users,
+            id=user_id
+        )
 
         user.username = request.POST.get('username')
         user.policeid = request.POST.get('policeid')
@@ -506,116 +524,111 @@ def edit_user(request):
         user.state = request.POST.get('state')
         user.city = request.POST.get('city')
         user.station = request.POST.get('station')
-        
-        user.save()
-        return redirect('admin_users')  # Redirect to the user listing page
 
+        user.save()
+
+    return redirect('admin_users')
+
+@login_required
 @require_http_methods(["GET", "POST"])
-@session_login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def admin_users(request):
-    """
-    GET  -> render the page with the users table
-    POST -> process the modal 'Add User' form
-    """
 
-    # 1️⃣  Handle the Add‑User form submission
     if request.method == "POST":
-        username   = request.POST.get("username", "").strip()
-        password   = request.POST.get("password", "").strip()
-        email      = request.POST.get("email", "").strip()
-        police_id  = request.POST.get("police_id", "").strip()
-        rank       = request.POST.get("rank")
-        state      = request.POST.get("state")
-        city       = request.POST.get("city")
-        station    = request.POST.get("station")
 
-        # Basic validation (expand as you like)
+        username = request.POST.get("username", "").strip()
+        password = request.POST.get("password", "").strip()
+        email = request.POST.get("email", "").strip()
+        police_id = request.POST.get("policeid", "").strip()
+        rank = request.POST.get("rank")
+        state = request.POST.get("state")
+        city = request.POST.get("city")
+        station = request.POST.get("station")
+
         if not username or not password:
-            messages.error(request, "Username and password are required.")
-        elif Users.objects.filter(username=username).exists():
-            messages.error(request, "Username already exists.")
-        elif Users.objects.filter(email=email).exists():
-            messages.error(request, "E‑mail already exists.")
-        else:
-            try:
-                Users.objects.create(
-                    username   = username,
-                    password   = password,
-                    email      = email,
-                    policeid   = police_id or None,
-                    rank       = rank,
-                    state      = state,
-                    city       = city,
-                    station    = station,
-                )
-                messages.success(request, "User added successfully!")
-                return redirect("admin_users")          # PRG pattern
-            except IntegrityError:
-                messages.error(request, "Database error—user not created.")
 
-    # 2️⃣  Always fetch current users for the DataTable
+            messages.error(
+                request,
+                "Username and password are required."
+            )
+
+        elif Users.objects.filter(username=username).exists():
+
+            messages.error(
+                request,
+                "Username already exists."
+            )
+
+        elif Users.objects.filter(email=email).exists():
+
+            messages.error(
+                request,
+                "Email already exists."
+            )
+
+        else:
+
+            try:
+
+                user = Users.objects.create_user(
+                    username=username,
+                    password=password,
+                    email=email
+                )
+
+                user.policeid = police_id or None
+                user.rank = rank
+                user.state = state
+                user.city = city
+                user.station = station
+
+                user.save()
+
+                messages.success(
+                    request,
+                    "User added successfully!"
+                )
+
+                return redirect("admin_users")
+
+            except IntegrityError:
+
+                messages.error(
+                    request,
+                    "Database error — user not created."
+                )
+
     users_qs = Users.objects.all().order_by("id")
 
     return render(
         request,
-        "app/admin_users.html",          # template we built with modal
+        "app/admin_users.html",
         {"users": users_qs},
     )
 
-@session_login_required
+@login_required
 @session_role_required(['Admin', 'Superintendent', 'Director General'])
 def admin_reports(request):
-    reports = Reports.objects.all().order_by('-reportdate')  # Show newest first
-    context = {
-        'reports': reports
-    }
-    return render(request, 'app/admin_reports.html', context)
 
+    reports = Reports.objects.all().order_by('-reportdate')
 
-class CustomLoginForm(forms.Form):
-    username = forms.CharField()
-    password = forms.CharField(widget=forms.PasswordInput)
+    return render(
+        request,
+        'app/admin_reports.html',
+        {
+            'reports': reports
+        }
+    )
 
-    def __init__(self, *args, **kwargs):
-        self.request = kwargs.pop('request', None)  # 👈 Accept and store request
-        super().__init__(*args, **kwargs)
 
 class CustomLoginView(LoginView):
-    form_class = CustomLoginForm
+    authentication_form = AuthenticationForm
     template_name = 'app/login.html'
 
     def form_valid(self, form):
-        username = form.cleaned_data.get('username')
-        password = form.cleaned_data.get('password')
-        remember_me = form.cleaned_data.get('remember_me', False)
-
-        
-        # Authenticate using custom backend (hashed passwords)
-        user = authenticate(self.request, username=username, password=password)
-
-        if user is None:
-            messages.error(self.request, "Invalid login credentials")
-            return self.form_invalid(form)
-
-        # ♻️ REQUIRED: login() stores the user in Django's session
+        user = form.get_user()
         login(self.request, user)
 
-        # Set session expiry (remember me)
-        if not remember_me:
-            self.request.session.set_expiry(0)        # expires on browser close
-        else:
-            self.request.session.set_expiry(1209600)  # 2 weeks
-
-        # Store extra session data
-        self.request.session['user_id'] = user.id
-        self.request.session['username'] = user.username
-        self.request.session['state'] = user.state
-        self.request.session['city'] = user.city
-        self.request.session['station'] = user.station
-        self.request.session['rank'] = user.rank
-
-        # Redirect based on rank
         rank = getattr(user, 'rank', None)
 
         if rank in ['Constable', 'Sub-Inspector', 'Inspector']:
@@ -627,51 +640,76 @@ class CustomLoginView(LoginView):
         elif rank == 'Admin':
             return redirect('admin_reports')
 
-        # Fallback redirect (never return None)
         return redirect('home')
 
 def report_crime(request):
-    if request.method == 'POST':
-        files = request.FILES.getlist('evidence_files')
 
-        # 1️⃣ total-size check still applies to ALL files
-        try:
-            validate_total_size(files, max_mb=50)
-        except ValidationError as e:
-            messages.error(request, str(e))
-            return redirect('report_crime')
+    if request.method == 'POST':
+
+        files = request.FILES.getlist('evidence_files')
 
         accepted = []
         rejected = []
 
-        for f in files:
+        if files:
             try:
-                mime = validate_file(f)
-                accepted.append((f, mime))
+                validate_total_size(files, max_mb=50)
+
             except ValidationError as e:
-                rejected.append(str(e))
+                messages.error(request, str(e))
+                return redirect('report_crime')
 
-        if not accepted:
-            messages.error(request, "All uploaded files were invalid.")
-            return redirect('report_crime')
+            for f in files:
 
-        with transaction.atomic():
-            report = Reports.objects.create(
-                regionname=request.POST.get('region'),
-                crimetype=request.POST.get('crime_type'),
-                description=request.POST.get('description'),
-                reportdate=now()
+                try:
+                    mime = validate_file(f)
+                    accepted.append((f, mime))
+
+                except ValidationError as e:
+                    rejected.append(str(e))
+
+        saved_file_paths = []
+
+        try:
+            with transaction.atomic():
+
+                report = Reports.objects.create(
+                    regionname=request.POST.get('region'),
+                    crimetype=request.POST.get('crime_type'),
+                    description=request.POST.get('description'),
+                    status='Pending'
+                )
+
+                for f, mime in accepted:
+                        if mime.startswith('image/'):
+                            inst = EvidentImages(report=report, image=f)
+                            inst.save()
+                            # the FileField saved the file; record its storage path
+                            if inst.image and inst.image.name:
+                                saved_file_paths.append(inst.image.name)
+                        elif mime.startswith('video/'):
+                            inst = EvidentVideos(report=report, video=f)
+                            inst.save()
+                            if inst.video and inst.video.name:
+                                saved_file_paths.append(inst.video.name)
+        except Exception as exc:
+            for path in saved_file_paths:
+                try:
+                    default_storage.delete(path)
+                except Exception:
+                    pass
+
+            print("ERROR:", repr(exc))
+
+            messages.error(
+                request,
+                f"Report creation failed: {str(exc)}"
             )
 
-            for f, mime in accepted:
-                if mime.startswith('image/'):
-                    EvidentImages.objects.create(image=f, cid=report)
-                elif mime.startswith('video/'):
-                    EvidentVideos.objects.create(video=f, cid=report)
+            return redirect('report_crime')
 
-        if rejected:
-            for msg in rejected:
-                messages.warning(request, msg)
+        for msg in rejected:
+            messages.warning(request, msg)
 
         messages.success(
             request,

@@ -17,10 +17,10 @@
         <tbody>
             {% for req in region_requests %}
             <tr>
-                <td>{{ req.name }}</td>
-                <td>{{ req.currentlocation }}</td>
-                <td>{{ req.updatelocation }}</td>
-                <td>{{ req.confirmation }}</td>
+                <td>{{ req.user.username }}</td>
+                <td>{{ req.current_state }}, {{ req.current_city }}, {{ req.current_station }}</td>
+                <td>{{ req.new_state }}, {{ req.new_city }}, {{ req.new_station }}</td>
+                <td>{{ req.status }}</td>
                 <td>
                     <form method="post" action="{% url 'process_change_request' 'region' req.id 'accept' %}" style="display:inline;">
                         {% csrf_token %}
@@ -53,10 +53,10 @@
         <tbody>
             {% for req in rank_requests %}
             <tr>
-                <td>{{ req.name }}</td>
-                <td>{{ req.currentrank }}</td>
-                <td>{{ req.updaterank }}</td>
-                <td>{{ req.confirmation }}</td>
+                <td>{{ req.user.username }}</td>
+                <td>{{ req.current_rank }}</td>
+                <td>{{ req.requested_rank }}</td>
+                <td>{{ req.status }}</td>
                 <td>
                     <form method="post" action="{% url 'process_change_request' 'rank' req.id 'accept' %}" style="display:inline;">
                         {% csrf_token %}
