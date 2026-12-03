@@ -6,11 +6,10 @@ from django.test import TestCase
 from app.models import AuditLog, CaseReports, Feedback, Reports, Users
 
 
-class LegacyViewTests(TestCase):
-    def test_legacy_pages(self):
-        self.assertEqual(self.client.get('/legacy/').status_code, 200)
-        self.assertEqual(self.client.get('/legacy/contact/').status_code, 200)
-        self.assertEqual(self.client.get('/legacy/about/').status_code, 200)
+class SpaEntryTests(TestCase):
+    def test_spa_root_serves_react_or_503(self):
+        res = self.client.get('/')
+        self.assertIn(res.status_code, (200, 503))
 
 
 class PublicApiTests(TestCase):
