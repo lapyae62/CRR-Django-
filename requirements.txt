@@ -1,7 +1,8 @@
-django>=3.2.14
-oracledb
+django>=5.1,<6.0
 pillow
 python-dotenv
 python-magic; sys_platform != "win32"
 python-magic-bin; sys_platform == "win32"
 psycopg2-binary
+whitenoise
+gunicorn

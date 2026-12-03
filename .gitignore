@@ -28,3 +28,10 @@ db.sqlite3
 .DS_Store
 Thumbs.db
 
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Media uploads
+media/
+

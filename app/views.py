@@ -35,79 +35,6 @@ from app.utils.upload_validators import (
 from django.core.exceptions import ValidationError
 
 @login_required
-@session_role_required(['Admin', 'Superintendent', 'Director General'])
-def review_rank_changes_admin(request):
-    requests = RankChangeRequests.objects.filter(confirmation='accepted')
-
-    if request.method == 'POST':
-        request_id = request.POST.get('request_id')
-        action = request.POST.get('action')
-
-        req = get_object_or_404(RankChangeRequests, id=request_id)
-
-        if action == 'apply':
-            user = Users.objects.get(id=req.userid)
-            user.rank = req.updaterank
-            user.save()
-
-            req.delete()
-
-            messages.success(request, f'Rank updated for {user.username}.')
-
-        elif action == 'reject':
-            req.delete()
-            messages.warning(request, 'Request rejected.')
-
-        return redirect('admin_requests')
-
-    return render(request, 'app/admin_requests.html', {
-        'requests': requests
-    })
-
-@login_required
-@session_role_required(['Admin', 'Superintendent', 'Director General'])
-def review_region_changes_admin(request):
-    if request.method == 'POST':
-        request_id = request.POST.get('request_id')
-        action = request.POST.get('action')
-
-        req = get_object_or_404(RegionChangeRequests, id=request_id)
-
-        if action == 'apply':
-            try:
-                state, city, station = [
-                    x.strip() for x in req.updatelocation.split(',')
-                ]
-
-                user = Users.objects.get(id=req.userid)
-
-                user.state = state
-                user.city = city
-                user.station = station
-                user.save()
-
-                req.delete()
-
-                messages.success(request, 'Region updated successfully.')
-
-            except Exception as e:
-                messages.error(request, str(e))
-
-        elif action == 'reject':
-            req.delete()
-            messages.info(request, 'Request rejected.')
-
-        return redirect('admin_requests')
-
-    region_requests = RegionChangeRequests.objects.filter(
-        confirmation='accepted'
-    )
-
-    return render(request, 'app/admin_requests.html', {
-        'region_requests': region_requests
-    })
-
-@login_required
 def request_region_change(request):
     if request.method == 'POST':
         user = request.user
@@ -192,10 +119,11 @@ def update_case(request, case_id):
 
         try:
             with transaction.atomic():
-                case.suspects = request.POST.get('suspects')
-                case.culprit = request.POST.get('culprit')
-                case.casedescription = request.POST.get('casedescription')
-                case.confirmed = request.POST.get('confirm')
+                case.suspects = request.POST.get('suspects', '')
+                case.culprit = request.POST.get('culprit', '')
+                case.casedescription = request.POST.get('casedescription', '')
+                confirm_val = request.POST.get('confirm', False)
+                case.confirmed = str(confirm_val).lower() in ('true', 'on', '1', 'yes')
                 case.save()
 
                 report = case.report
@@ -273,10 +201,10 @@ def manage_cases(request):
 def assigned_cases(request):
     user = request.user
 
-    assigned = Reports.objects.filter(assignedpolice=user.policeid)
+    assigned = Reports.objects.filter(assignedpolice=user)
 
     taken = Reports.objects.filter(
-        assignedpolice=user.policeid,
+        assignedpolice=user,
         status='Taken'
     )
 
@@ -310,13 +238,16 @@ def regional_reports(request):
 @require_POST
 def assign_case(request):
     report_id = request.POST.get('report_id')
-    officer_username = request.POST.get('officer')
+    officer_identifier = request.POST.get('officer')
 
     try:
         report = Reports.objects.get(id=report_id)
-        officer = Users.objects.get(username=officer_username)
+        if officer_identifier and str(officer_identifier).isdigit():
+            officer = Users.objects.get(id=int(officer_identifier))
+        else:
+            officer = Users.objects.get(username=officer_identifier)
 
-        report.assignedpolice = officer.id
+        report.assignedpolice = officer
         report.save()
 
         messages.success(request, 'Case successfully assigned.')

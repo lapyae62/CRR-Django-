@@ -17,6 +17,13 @@ class Users(AbstractUser):
         return self.username
 
 
+class ReportStatus(models.TextChoices):
+    PENDING = 'Pending', 'Pending'
+    ASSIGNED = 'Assigned', 'Assigned'
+    TAKEN = 'Taken', 'Taken'
+    RESOLVED = 'Resolved', 'Resolved'
+
+
 # =========================
 # REPORTS
 # =========================
@@ -25,7 +32,11 @@ class Reports(models.Model):
     crimetype = models.CharField(max_length=100)
 
     description = models.TextField(blank=True)
-    status = models.CharField(max_length=50, default="Pending")
+    status = models.CharField(
+        max_length=50,
+        choices=ReportStatus.choices,
+        default=ReportStatus.PENDING,
+    )
 
     reportdate = models.DateTimeField(auto_now_add=True)
     casedate = models.DateField(null=True, blank=True)
@@ -36,6 +47,13 @@ class Reports(models.Model):
         null=True,
         blank=True,
         related_name='assigned_cases'
+    )
+    assigned_by = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='delegated_cases'
     )
 
     def __str__(self):
@@ -174,8 +192,34 @@ class Feedback(models.Model):
     name = models.CharField(max_length=100)
     email = models.EmailField()
     message = models.TextField()
+    resolved = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.name
+
+
+# =========================
+# AUDIT LOG
+# =========================
+class AuditLog(models.Model):
+    actor = models.ForeignKey(
+        Users,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='audit_logs',
+    )
+    action = models.CharField(max_length=100)
+    target_type = models.CharField(max_length=100, blank=True)
+    target_id = models.IntegerField(null=True, blank=True)
+    details = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        actor_name = self.actor.username if self.actor else 'anonymous'
+        return f"{actor_name}: {self.action}"
