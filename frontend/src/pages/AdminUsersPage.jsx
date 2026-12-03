@@ -1,0 +1,273 @@
+import { useEffect, useState } from 'react';
+import { apiRequest } from '../api/client';
+import { CITY_OPTIONS, DEFAULT_STATIONS, RANKS, REGIONS } from '../constants/regions';
+
+const EMPTY_FORM = {
+  username: '',
+  password: '',
+  policeid: '',
+  rank: 'Constable',
+  email: '',
+  state: '',
+  city: '',
+  station: '',
+};
+
+export default function AdminUsersPage() {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | null
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  const loadUsers = async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/api/admin/users/');
+      setUsers(data.users || []);
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  const openAdd = () => {
+    setForm(EMPTY_FORM);
+    setEditingId(null);
+    setModalMode('add');
+  };
+
+  const openEdit = (u) => {
+    setForm({
+      username: u.username || '',
+      password: '',
+      policeid: u.policeid ?? '',
+      rank: u.rank || 'Constable',
+      email: u.email || '',
+      state: u.state || '',
+      city: u.city || '',
+      station: u.station || '',
+    });
+    setEditingId(u.id);
+    setModalMode('edit');
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    try {
+      if (modalMode === 'add') {
+        const res = await apiRequest('/api/admin/users/', {
+          method: 'POST',
+          body: form,
+        });
+        setFeedback({ type: 'success', text: res.message });
+      } else {
+        const payload = { ...form };
+        if (!payload.password) delete payload.password;
+        const res = await apiRequest(`/api/admin/users/${editingId}/`, {
+          method: 'PUT',
+          body: payload,
+        });
+        setFeedback({ type: 'success', text: res.message });
+      }
+      setModalMode(null);
+      loadUsers();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleDelete = async (u) => {
+    if (!window.confirm(`Delete user "${u.username}"?`)) return;
+    try {
+      const res = await apiRequest(`/api/admin/users/${u.id}/`, {
+        method: 'DELETE',
+      });
+      setFeedback({ type: 'success', text: res.message });
+      loadUsers();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    }
+  };
+
+  const cities = form.state ? CITY_OPTIONS[form.state] || [] : [];
+  const stations = form.city ? DEFAULT_STATIONS : [];
+
+  return (
+    <div className="container">
+      <div className="page-header">
+        <h1>User Management</h1>
+        <button type="button" className="btn btn-primary" onClick={openAdd}>
+          Add New User
+        </button>
+      </div>
+
+      {feedback.text && (
+        <div className={`alert ${feedback.type === 'success' ? 'alert-success' : 'alert-error'}`}>
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Username</th>
+              <th>Police ID</th>
+              <th>Rank</th>
+              <th>Email</th>
+              <th>State</th>
+              <th>City</th>
+              <th>Station</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={9}>Loading users...</td></tr>
+            ) : users.length === 0 ? (
+              <tr><td colSpan={9}>No users found.</td></tr>
+            ) : (
+              users.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.id}</td>
+                  <td>{u.username}</td>
+                  <td>{u.policeid ?? '—'}</td>
+                  <td>{u.rank || '—'}</td>
+                  <td>{u.email || '—'}</td>
+                  <td>{u.state || '—'}</td>
+                  <td>{u.city || '—'}</td>
+                  <td>{u.station || '—'}</td>
+                  <td className="actions-row">
+                    <button type="button" className="btn btn-warning btn-sm" onClick={() => openEdit(u)}>
+                      Edit
+                    </button>
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(u)}>
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {modalMode && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <div className="modal-header">
+              <h3>{modalMode === 'add' ? 'Add New User' : `Edit User #${editingId}`}</h3>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setModalMode(null)}>
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleSave} className="form-grid">
+              <div className="form-group">
+                <label>Username</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>{modalMode === 'add' ? 'Password' : 'New Password (leave blank to keep)'}</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  required={modalMode === 'add'}
+                />
+              </div>
+              <div className="form-group">
+                <label>Police ID</label>
+                <input
+                  type="number"
+                  className="form-control"
+                  value={form.policeid}
+                  onChange={(e) => setForm({ ...form, policeid: e.target.value })}
+                />
+              </div>
+              <div className="form-group">
+                <label>Rank</label>
+                <select
+                  className="form-control"
+                  value={form.rank}
+                  onChange={(e) => setForm({ ...form, rank: e.target.value })}
+                >
+                  {RANKS.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Email</label>
+                <input
+                  type="email"
+                  className="form-control"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                />
+              </div>
+              <div className="form-group">
+                <label>State</label>
+                <select
+                  className="form-control"
+                  value={form.state}
+                  onChange={(e) => setForm({ ...form, state: e.target.value, city: '', station: '' })}
+                >
+                  <option value="">Select State</option>
+                  {REGIONS.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>City</label>
+                <select
+                  className="form-control"
+                  value={form.city}
+                  onChange={(e) => setForm({ ...form, city: e.target.value, station: '' })}
+                  disabled={!form.state}
+                >
+                  <option value="">Select City</option>
+                  {cities.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Station</label>
+                <select
+                  className="form-control"
+                  value={form.station}
+                  onChange={(e) => setForm({ ...form, station: e.target.value })}
+                  disabled={!form.city}
+                >
+                  <option value="">Select Station</option>
+                  {stations.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" className="btn btn-primary">
+                {modalMode === 'add' ? 'Create User' : 'Save Changes'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

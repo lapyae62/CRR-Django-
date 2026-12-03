@@ -1,4 +1,5 @@
 import os
+import uuid
 import magic
 
 from django.core.exceptions import ValidationError
@@ -57,3 +58,9 @@ def validate_file(file, max_mb=20):
         )
 
     return mime
+
+
+def make_safe_filename(original_name):
+    """Generate a collision-free UUID filename preserving the validated extension."""
+    ext = os.path.splitext(original_name)[1].lower()
+    return f"{uuid.uuid4().hex}{ext}"

@@ -1,4 +1,4 @@
-name: Django CI
+name: Django & React CI
 
 on:
   push:
@@ -7,6 +7,21 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: crr_test
+          POSTGRES_USER: crr_user
+          POSTGRES_PASSWORD: crr_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout code
@@ -17,20 +32,41 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
       - name: Install libmagic
         run: sudo apt-get update && sudo apt-get install -y libmagic1
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Install, Lint, Test & Build React Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
 
       - name: Run Django checks
         run: |
           python manage.py check --fail-level WARNING
 
-      - name: Run Django tests (no DB required)
+      - name: Run Django tests against PostgreSQL
         env:
           DJANGO_SETTINGS_MODULE: Crime_Report___Record_System.settings
+          USE_POSTGRES_TESTS: "1"
+          DB_NAME: crr_test
+          DB_USER: crr_user
+          DB_PASSWORD: crr_password
+          DB_HOST: localhost
+          DB_PORT: "5432"
         run: |
-          python manage.py test --keepdb --verbosity 2 || true
+          python manage.py test --verbosity 2
