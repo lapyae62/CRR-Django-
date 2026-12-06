@@ -28,6 +28,18 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: { username, password },
     });
+    if (data.requires_2fa) {
+      return { requires_2fa: true };
+    }
+    setUser(data.user);
+    return data.user;
+  };
+
+  const verify2FA = async (otpCode) => {
+    const data = await apiRequest('/api/auth/login/verify-2fa/', {
+      method: 'POST',
+      body: { otp_code: otpCode },
+    });
     setUser(data.user);
     return data.user;
   };
@@ -48,6 +60,7 @@ export function AuthProvider({ children }) {
         user,
         loading,
         login,
+        verify2FA,
         logout,
         refreshUser,
         isLowerOfficer,

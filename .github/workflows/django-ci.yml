@@ -51,6 +51,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
+          npm audit --audit-level=critical
           npm run lint
           npm test
           npm run build
@@ -70,3 +71,7 @@ jobs:
           DB_PORT: "5432"
         run: |
           python manage.py test --verbosity 2
+
+      - name: Verify Docker image build
+        run: |
+          docker build -t crr-django:ci .

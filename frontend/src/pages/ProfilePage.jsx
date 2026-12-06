@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { usePreferences } from '../context/PreferencesContext';
+import PaginationBar, { paginateList } from '../components/PaginationBar';
 import { CITY_OPTIONS, DEFAULT_STATIONS, RANKS, REGIONS } from '../constants/regions';
 
 export default function ProfilePage() {
   const { user } = useAuth();
+  const { t } = usePreferences();
   const [requests, setRequests] = useState({ region_requests: [], rank_requests: [] });
+  const [regionPage, setRegionPage] = useState(1);
+  const [rankPage, setRankPage] = useState(1);
   const [showRegionModal, setShowRegionModal] = useState(false);
   const [showRankModal, setShowRankModal] = useState(false);
   const [state, setState] = useState('');
@@ -63,10 +68,19 @@ export default function ProfilePage() {
   const cities = state ? CITY_OPTIONS[state] || [] : [];
   const stations = city ? DEFAULT_STATIONS : [];
 
+  const { items: pagedRegion, pagination: regionPagination } = useMemo(
+    () => paginateList(requests.region_requests || [], regionPage, 5),
+    [requests.region_requests, regionPage]
+  );
+  const { items: pagedRank, pagination: rankPagination } = useMemo(
+    () => paginateList(requests.rank_requests || [], rankPage, 5),
+    [requests.rank_requests, rankPage]
+  );
+
   return (
     <div className="container">
       <div className="page-header">
-        <h1>Officer Profile</h1>
+        <h1>{t('nav_profile')}</h1>
         <div className="actions-row">
           <button type="button" className="btn btn-primary" onClick={() => setShowRegionModal(true)}>
             Request Region Change
@@ -87,6 +101,7 @@ export default function ProfilePage() {
         <table>
           <tbody>
             <tr><th>Username</th><td>{user?.username}</td></tr>
+            <tr><th>Full Name</th><td>{[user?.first_name, user?.last_name].filter(Boolean).join(' ') || '—'}</td></tr>
             <tr><th>Police ID</th><td>{user?.policeid ?? '—'}</td></tr>
             <tr><th>Rank</th><td>{user?.rank || '—'}</td></tr>
             <tr><th>Email</th><td>{user?.email || '—'}</td></tr>
@@ -111,15 +126,16 @@ export default function ProfilePage() {
                 </tr>
               </thead>
               <tbody>
-                {requests.region_requests.map((r) => (
+                {pagedRegion.map((r) => (
                   <tr key={r.id}>
                     <td>{r.new_state}, {r.new_city}, {r.new_station}</td>
-                    <td><span className={`badge badge-${r.status.toLowerCase()}`}>{r.status}</span></td>
+                    <td><span className={`badge badge-${r.status.toLowerCase()}`}>{t(r.status)}</span></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          <PaginationBar pagination={regionPagination} onPageChange={setRegionPage} />
         </div>
 
         <div className="card">
@@ -135,15 +151,16 @@ export default function ProfilePage() {
                 </tr>
               </thead>
               <tbody>
-                {requests.rank_requests.map((r) => (
+                {pagedRank.map((r) => (
                   <tr key={r.id}>
                     <td>{r.requested_rank}</td>
-                    <td><span className={`badge badge-${r.status.toLowerCase()}`}>{r.status}</span></td>
+                    <td><span className={`badge badge-${r.status.toLowerCase()}`}>{t(r.status)}</span></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          <PaginationBar pagination={rankPagination} onPageChange={setRankPage} />
         </div>
       </div>
 

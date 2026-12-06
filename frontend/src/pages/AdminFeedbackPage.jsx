@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { usePreferences } from '../context/PreferencesContext';
 import PaginationBar from '../components/PaginationBar';
 
 export default function AdminFeedbackPage() {
+  const { formatDateTime, t } = usePreferences();
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState(null);
   const [page, setPage] = useState(1);
@@ -38,7 +40,7 @@ export default function AdminFeedbackPage() {
   return (
     <div className="container">
       <div className="page-header">
-        <h1>Citizen Feedback Inbox</h1>
+        <h1>{t('nav_feedback_inbox')}</h1>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -47,17 +49,17 @@ export default function AdminFeedbackPage() {
         <table>
           <thead>
             <tr>
-              <th>From</th>
-              <th>Email</th>
-              <th>Message</th>
-              <th>Submitted</th>
-              <th>Status</th>
-              <th>Action</th>
+              <th>{t('from_label')}</th>
+              <th>{t('email_label')}</th>
+              <th>{t('message_label')}</th>
+              <th>{t('submitted_label')}</th>
+              <th>{t('th_status')}</th>
+              <th>{t('th_actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6}>Loading feedback...</td></tr>
+              <tr><td colSpan={6}>{t('loading')}</td></tr>
             ) : items.length === 0 ? (
               <tr><td colSpan={6}>No feedback messages yet.</td></tr>
             ) : (
@@ -66,10 +68,10 @@ export default function AdminFeedbackPage() {
                   <td>{f.name}</td>
                   <td>{f.email}</td>
                   <td>{f.message}</td>
-                  <td>{new Date(f.created_at).toLocaleString()}</td>
+                  <td>{formatDateTime(f.created_at)}</td>
                   <td>
                     <span className={`badge ${f.resolved ? 'badge-resolved' : 'badge-pending'}`}>
-                      {f.resolved ? 'Resolved' : 'Open'}
+                      {f.resolved ? t('Resolved') : 'Open'}
                     </span>
                   </td>
                   <td>
@@ -78,7 +80,7 @@ export default function AdminFeedbackPage() {
                       className="btn btn-secondary btn-sm"
                       onClick={() => toggleResolve(f.id)}
                     >
-                      {f.resolved ? 'Reopen' : 'Mark Resolved'}
+                      {f.resolved ? t('reopen') : t('resolve')}
                     </button>
                   </td>
                 </tr>
