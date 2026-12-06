@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { usePreferences } from '../context/PreferencesContext';
+import PaginationBar from '../components/PaginationBar';
 import { CITY_OPTIONS, DEFAULT_STATIONS, RANKS, REGIONS } from '../constants/regions';
 
 const EMPTY_FORM = {
@@ -14,28 +16,51 @@ const EMPTY_FORM = {
 };
 
 export default function AdminUsersPage() {
+  const { t } = usePreferences();
   const [users, setUsers] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState('');
+  const [rankFilter, setRankFilter] = useState('');
+  const [stateFilter, setStateFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | null
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const searchRef = useRef(null);
 
-  const loadUsers = async () => {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const loadUsers = useCallback(async (targetPage = page) => {
     setLoading(true);
+    const params = new URLSearchParams({ page: String(targetPage) });
+    if (q) params.set('q', q);
+    if (rankFilter) params.set('rank', rankFilter);
+    if (stateFilter) params.set('state', stateFilter);
     try {
-      const data = await apiRequest('/api/admin/users/');
+      const data = await apiRequest(`/api/admin/users/?${params.toString()}`);
       setUsers(data.users || []);
+      setPagination(data.pagination || null);
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, q, rankFilter, stateFilter]);
 
   useEffect(() => {
-    loadUsers();
-  }, []);
+    loadUsers(page);
+  }, [page, loadUsers]);
 
   const openAdd = () => {
     setForm(EMPTY_FORM);
@@ -102,9 +127,9 @@ export default function AdminUsersPage() {
   return (
     <div className="container">
       <div className="page-header">
-        <h1>User Management</h1>
+        <h1>{t('nav_user_management')}</h1>
         <button type="button" className="btn btn-primary" onClick={openAdd}>
-          Add New User
+          {t('add_new_user')}
         </button>
       </div>
 
@@ -114,43 +139,80 @@ export default function AdminUsersPage() {
         </div>
       )}
 
+      <div className="card" style={{ marginBottom: '1rem', padding: '1rem' }}>
+        <div className="actions-row">
+          <div className="search-wrap">
+            <input
+              ref={searchRef}
+              type="search"
+              className="form-control"
+              placeholder={t('search_users_ph')}
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+            />
+            <span className="search-kbd">Ctrl + /</span>
+          </div>
+          <select className="form-control" value={rankFilter} onChange={(e) => { setRankFilter(e.target.value); setPage(1); }}>
+            <option value="">{t('all_ranks')}</option>
+            {RANKS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <select className="form-control" value={stateFilter} onChange={(e) => { setStateFilter(e.target.value); setPage(1); }}>
+            <option value="">{t('all_states')}</option>
+            {REGIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+      </div>
+
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>ID</th>
-              <th>Username</th>
-              <th>Police ID</th>
-              <th>Rank</th>
-              <th>Email</th>
-              <th>State</th>
-              <th>City</th>
-              <th>Station</th>
-              <th>Actions</th>
+              <th>{t('th_id')}</th>
+              <th>{t('th_username')}</th>
+              <th>{t('th_police_id')}</th>
+              <th>{t('th_rank')}</th>
+              <th>{t('duty_status')}</th>
+              <th>2FA</th>
+              <th>{t('th_state')}</th>
+              <th>{t('th_city')}</th>
+              <th>{t('th_station')}</th>
+              <th>{t('th_actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={9}>Loading users...</td></tr>
+              <tr><td colSpan={10}>{t('loading_users')}</td></tr>
             ) : users.length === 0 ? (
-              <tr><td colSpan={9}>No users found.</td></tr>
+              <tr><td colSpan={10}>{t('no_users_found')}</td></tr>
             ) : (
               users.map((u) => (
                 <tr key={u.id}>
                   <td>{u.id}</td>
-                  <td>{u.username}</td>
+                  <td>
+                    <div><strong>{u.username}</strong></div>
+                    <div className="muted" style={{ fontSize: '0.78rem' }}>{u.email || '—'}</div>
+                  </td>
                   <td>{u.policeid ?? '—'}</td>
                   <td>{u.rank || '—'}</td>
-                  <td>{u.email || '—'}</td>
+                  <td>
+                    <span className={`badge ${u.duty_status === 'Off Duty' ? 'badge-rejected' : u.duty_status === 'On Patrol' ? 'badge-assigned' : 'badge-resolved'}`}>
+                      {u.duty_status || 'On Duty'}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`badge ${u.totp_enabled ? 'badge-resolved' : 'badge-pending'}`}>
+                      {u.totp_enabled ? t('enabled') : t('off')}
+                    </span>
+                  </td>
                   <td>{u.state || '—'}</td>
                   <td>{u.city || '—'}</td>
                   <td>{u.station || '—'}</td>
                   <td className="actions-row">
                     <button type="button" className="btn btn-warning btn-sm" onClick={() => openEdit(u)}>
-                      Edit
+                      {t('edit')}
                     </button>
                     <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(u)}>
-                      Delete
+                      {t('delete')}
                     </button>
                   </td>
                 </tr>
@@ -159,6 +221,7 @@ export default function AdminUsersPage() {
           </tbody>
         </table>
       </div>
+      <PaginationBar pagination={pagination} onPageChange={setPage} />
 
       {modalMode && (
         <div className="modal-backdrop">

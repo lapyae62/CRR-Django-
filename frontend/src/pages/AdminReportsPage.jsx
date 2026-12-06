@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { usePreferences } from '../context/PreferencesContext';
 import PaginationBar from '../components/PaginationBar';
 import ReportDetailModal from '../components/ReportDetailModal';
 import { CRIME_TYPES, REGIONS } from '../constants/regions';
 
 export default function AdminReportsPage() {
+  const { formatDateTime, t } = usePreferences();
   const [reports, setReports] = useState([]);
   const [pagination, setPagination] = useState(null);
   const [page, setPage] = useState(1);
@@ -42,7 +44,10 @@ export default function AdminReportsPage() {
   return (
     <div className="container">
       <div className="page-header">
-        <h1>All Crime Reports Overview</h1>
+        <h1>{t('nav_all_reports')}</h1>
+        <a href="/api/admin/reports/export/" className="btn btn-secondary btn-sm" download>
+          {t('export_csv')}
+        </a>
       </div>
 
       <div className="card" style={{ marginBottom: '1rem', padding: '1rem' }}>
@@ -50,22 +55,22 @@ export default function AdminReportsPage() {
           <input
             type="search"
             className="form-control"
-            placeholder="Search description, region, type..."
+            placeholder={t('search_reports_ph')}
             value={q}
             onChange={(e) => { setQ(e.target.value); setPage(1); }}
             style={{ flex: '1 1 220px' }}
           />
           <select className="form-control" value={region} onChange={(e) => { setRegion(e.target.value); setPage(1); }}>
-            <option value="">All Regions</option>
+            <option value="">{t('all_regions')}</option>
             {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
           <select className="form-control" value={crimeType} onChange={(e) => { setCrimeType(e.target.value); setPage(1); }}>
-            <option value="">All Crime Types</option>
+            <option value="">{t('all_crime_types')}</option>
             {CRIME_TYPES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <select className="form-control" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-            <option value="">All Statuses</option>
-            {['Pending', 'Assigned', 'Taken', 'Resolved'].map((s) => <option key={s} value={s}>{s}</option>)}
+            <option value="">{t('all_statuses')}</option>
+            {['Pending', 'Assigned', 'Taken', 'Resolved'].map((s) => <option key={s} value={s}>{t(s)}</option>)}
           </select>
         </div>
       </div>
@@ -76,34 +81,34 @@ export default function AdminReportsPage() {
         <table>
           <thead>
             <tr>
-              <th>ID</th>
-              <th>Region</th>
-              <th>Crime Type</th>
-              <th>Date</th>
-              <th>Description</th>
-              <th>Assigned Officer</th>
-              <th>Status</th>
-              <th>Details</th>
+              <th>{t('th_id')}</th>
+              <th>{t('th_region')}</th>
+              <th>{t('th_crime_type')}</th>
+              <th>{t('th_report_date')}</th>
+              <th>{t('th_description')}</th>
+              <th>Officer</th>
+              <th>{t('th_status')}</th>
+              <th>{t('th_details')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={8}>Loading reports...</td></tr>
+              <tr><td colSpan={8}>{t('loading_reports')}</td></tr>
             ) : reports.length === 0 ? (
-              <tr><td colSpan={8}>No reports available.</td></tr>
+              <tr><td colSpan={8}>{t('no_reports_region')}</td></tr>
             ) : (
               reports.map((r) => (
                 <tr key={r.id}>
                   <td>#{r.id}</td>
                   <td>{r.regionname}</td>
                   <td>{r.crimetype}</td>
-                  <td>{r.reportdate ? new Date(r.reportdate).toLocaleString() : '—'}</td>
+                  <td>{formatDateTime(r.reportdate)}</td>
                   <td>{r.description}</td>
                   <td>{r.assignedpolice_username || 'Unassigned'}</td>
-                  <td><span className={`badge badge-${r.status.toLowerCase()}`}>{r.status}</span></td>
+                  <td><span className={`badge badge-${r.status.toLowerCase()}`}>{t(r.status)}</span></td>
                   <td>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedReport(r)}>
-                      View
+                      {t('view')}
                     </button>
                   </td>
                 </tr>

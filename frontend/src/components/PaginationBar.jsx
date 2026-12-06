@@ -1,5 +1,24 @@
+import { usePreferences } from '../context/PreferencesContext';
+
+export function paginateList(items, page, pageSize = 10) {
+  const total_items = items.length;
+  const total_pages = Math.max(1, Math.ceil(total_items / pageSize));
+  const safePage = Math.min(Math.max(1, page), total_pages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    pagination: {
+      page: safePage,
+      page_size: pageSize,
+      total_pages,
+      total_items,
+    },
+  };
+}
+
 export default function PaginationBar({ pagination, onPageChange }) {
-  if (!pagination || pagination.total_pages <= 1) return null;
+  const { t } = usePreferences();
+  if (!pagination || pagination.total_items === 0) return null;
 
   const { page, total_pages, total_items } = pagination;
   return (
@@ -14,7 +33,7 @@ export default function PaginationBar({ pagination, onPageChange }) {
       }}
     >
       <span className="muted">
-        Page {page} of {total_pages} ({total_items} total)
+        {t('page_of', { page, total_pages, total_items })}
       </span>
       <div className="actions-row">
         <button
@@ -23,7 +42,7 @@ export default function PaginationBar({ pagination, onPageChange }) {
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
-          Previous
+          {t('previous')}
         </button>
         <button
           type="button"
@@ -31,7 +50,7 @@ export default function PaginationBar({ pagination, onPageChange }) {
           disabled={page >= total_pages}
           onClick={() => onPageChange(page + 1)}
         >
-          Next
+          {t('next')}
         </button>
       </div>
     </div>

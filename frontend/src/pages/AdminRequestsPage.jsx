@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { usePreferences } from '../context/PreferencesContext';
+import PaginationBar, { paginateList } from '../components/PaginationBar';
 
 export default function AdminRequestsPage() {
+  const { t } = usePreferences();
   const [rankRequests, setRankRequests] = useState([]);
   const [regionRequests, setRegionRequests] = useState([]);
+  const [rankPage, setRankPage] = useState(1);
+  const [regionPage, setRegionPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
@@ -37,10 +42,19 @@ export default function AdminRequestsPage() {
     }
   };
 
+  const { items: pagedRank, pagination: rankPagination } = useMemo(
+    () => paginateList(rankRequests, rankPage, 10),
+    [rankRequests, rankPage]
+  );
+  const { items: pagedRegion, pagination: regionPagination } = useMemo(
+    () => paginateList(regionRequests, regionPage, 10),
+    [regionRequests, regionPage]
+  );
+
   return (
     <div className="container">
       <div className="page-header">
-        <h1>Final Change Approvals</h1>
+        <h1>{t('nav_final_approvals')}</h1>
       </div>
 
       {feedback.text && (
@@ -49,26 +63,26 @@ export default function AdminRequestsPage() {
         </div>
       )}
 
-      <h3>Supervisor-Accepted Rank Changes</h3>
+      <h3>{t('supervisor_accepted_rank')}</h3>
       <div className="table-wrap" style={{ marginBottom: '2rem' }}>
         <table>
           <thead>
             <tr>
               <th>Officer</th>
-              <th>Police ID</th>
+              <th>{t('th_police_id')}</th>
               <th>Current Rank</th>
               <th>Requested Rank</th>
-              <th>Station</th>
-              <th>Actions</th>
+              <th>{t('th_station')}</th>
+              <th>{t('th_actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6}>Loading...</td></tr>
-            ) : rankRequests.length === 0 ? (
+              <tr><td colSpan={6}>{t('loading')}</td></tr>
+            ) : pagedRank.length === 0 ? (
               <tr><td colSpan={6}>No accepted rank change requests awaiting approval.</td></tr>
             ) : (
-              rankRequests.map((r) => (
+              pagedRank.map((r) => (
                 <tr key={r.id}>
                   <td>{r.username}</td>
                   <td>{r.policeid ?? '—'}</td>
@@ -97,8 +111,9 @@ export default function AdminRequestsPage() {
           </tbody>
         </table>
       </div>
+      <PaginationBar pagination={rankPagination} onPageChange={setRankPage} />
 
-      <h3>Supervisor-Accepted Region Changes</h3>
+      <h3>{t('supervisor_accepted_region')}</h3>
       <div className="table-wrap">
         <table>
           <thead>
@@ -116,7 +131,7 @@ export default function AdminRequestsPage() {
             ) : regionRequests.length === 0 ? (
               <tr><td colSpan={5}>No accepted region change requests awaiting approval.</td></tr>
             ) : (
-              regionRequests.map((r) => (
+              pagedRegion.map((r) => (
                 <tr key={r.id}>
                   <td>{r.username}</td>
                   <td>{r.policeid ?? '—'}</td>
@@ -144,6 +159,7 @@ export default function AdminRequestsPage() {
           </tbody>
         </table>
       </div>
+      <PaginationBar pagination={regionPagination} onPageChange={setRegionPage} />
     </div>
   );
 }
